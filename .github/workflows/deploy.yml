@@ -1,17 +1,18 @@
 name: Build and Deploy Blazor Server App to Azure
 
 on:
-  push:
-    branches: [ main ]
   workflow_dispatch:
 
 
 jobs:
   build-and-deploy:
+    # Temporarily disabled during active development.
+    # Set this back to `true` (or remove this line) to re-enable deployment.
+    if: false
     runs-on: ubuntu-latest
 
     env:
-      AZURE_WEBAPP_NAME: tlestudio
+      AZURE_WEBAPP_NAME: tlehairstudio
       AZURE_RESOURCE_GROUP: NEPlumbingInc
 
     steps:
@@ -27,25 +28,25 @@ jobs:
 
     - name: Clean workspace
       run: rm -rf ./bin ./obj ./publish
-      working-directory: ./TLEStudio
+      working-directory: ./tlehairstudio
 
     # 3️⃣ Restore dependencies
     - name: Restore dependencies
       run: dotnet restore
-      working-directory: ./TLEStudio
+      working-directory: ./tlehairstudio
 
     # 4️⃣ Build and publish
     - name: Build and Publish
       run: |
         dotnet publish --configuration Release --no-restore --output ./publish
-      working-directory: ./TLEStudio
+      working-directory: ./tlehairstudio
 
     - name: Verify publish output
       run: |
         echo "Publish directory:" && pwd
         ls -la ./publish
         echo "Total publish size:" && du -sh ./publish
-      working-directory: ./TLEStudio
+      working-directory: ./tlehairstudio
 
     - name: Create deployment ZIP
       run: |
@@ -54,7 +55,7 @@ jobs:
         zip -r ../app.zip .
         cd ..
         echo "ZIP size:" && du -sh ./app.zip
-      working-directory: ./TLEStudio
+      working-directory: ./tlehairstudio
 
     # 5️⃣ Login to Azure using service principal
     - name: Azure Login
@@ -67,7 +68,7 @@ jobs:
       uses: azure/webapps-deploy@v2
       with:
         app-name: ${{ env.AZURE_WEBAPP_NAME }}
-        package: './TLEStudio/app.zip'
+        package: './tlehairstudio/app.zip'
 
     - name: Dump Azure deployment logs (on failure)
       if: failure()

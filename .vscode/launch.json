@@ -6,9 +6,9 @@
       "type": "coreclr",
       "request": "launch",
       "preLaunchTask": "build",
-      "program": "${workspaceFolder}/TLEStudio/bin/Debug/net9.0/TLEStudio.dll",
+      "program": "${workspaceFolder}/tlehairstudio/bin/Debug/net9.0/tlehairstudio.dll",
       "args": [],
-      "cwd": "${workspaceFolder}/TLEStudio",
+      "cwd": "${workspaceFolder}/tlehairstudio",
       "stopAtEntry": false,
       "serverReadyAction": {
         "action": "openExternally",

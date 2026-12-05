@@ -1,0 +1,16 @@
+services:
+  tlehairstudio-mssql:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: tlehairstudio-mssql
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: "Developer"
+      SA_PASSWORD: "tlehairstudioSql123!"
+    ports:
+      - "1435:1433"
+    volumes:
+      - tlehairstudio-mssql-data:/var/opt/mssql
+    restart: unless-stopped
+
+volumes:
+  tlehairstudio-mssql-data:

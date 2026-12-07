@@ -2,6 +2,7 @@
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>tlehairstudio</RootNamespace>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
@@ -10,7 +11,7 @@
   <PropertyGroup Condition=" '$(RunConfiguration)' == 'http' " />
 
   <ItemGroup>
-    <PackageReference Include="BCrypt.Net-Next" Version="4.2.0" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.8" />
+    <Compile Remove="Controllers/**;Data/**;Models/**;Services/**" />
+    <Content Remove="Components/Admin Controls/**/*.razor;Components/Pages/AdminDashboard.razor;Components/Pages/Calendar.razor;Components/Pages/Login.razor;Components/Pages/Register.razor;Components/Pages/ResetPassword.razor" />
   </ItemGroup>
 </Project>

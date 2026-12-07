@@ -1,103 +1,114 @@
-name: Build and Deploy Blazor Server App to Azure
+name: Deploy to Azure App Service
 
 on:
   workflow_dispatch:
+    inputs:
+      resource_group:
+        description: Existing Azure resource group
+        required: true
+        default: NEPlumbingInc
+      plan_name:
+        description: Separate Windows F1 App Service plan
+        required: true
+        default: tlehairstudio-free-plan
+      app_name:
+        description: Globally unique name for the separate web app
+        required: true
+        default: tlehairstudio-free
 
+permissions:
+  contents: read
+
+concurrency:
+  group: azure-deploy-${{ inputs.resource_group }}-${{ inputs.app_name }}
+  cancel-in-progress: false
 
 jobs:
   build-and-deploy:
-    # Temporarily disabled during active development.
-    # Set this back to `true` (or remove this line) to re-enable deployment.
-    if: false
     runs-on: ubuntu-latest
-
     env:
-      AZURE_WEBAPP_NAME: tlehairstudio
-      AZURE_RESOURCE_GROUP: NEPlumbingInc
+      AZURE_RESOURCE_GROUP: ${{ inputs.resource_group }}
+      AZURE_PLAN_NAME: ${{ inputs.plan_name }}
+      AZURE_WEBAPP_NAME: ${{ inputs.app_name }}
 
     steps:
-    # 1️⃣ Checkout your repository
-    - name: Checkout code
-      uses: actions/checkout@v3
+      - name: Check out repository
+        uses: actions/checkout@v4
 
-    # 2️⃣ Setup .NET 10 SDK
-    - name: Setup .NET
-      uses: actions/setup-dotnet@v3
-      with:
-        dotnet-version: '10.0.x'
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
 
-    - name: Clean workspace
-      run: rm -rf ./bin ./obj ./publish
-      working-directory: ./tlehairstudio
+      - name: Publish site
+        run: dotnet publish TLEHairStudio/TLEHairStudio.csproj --configuration Release --output ./publish
 
-    # 3️⃣ Restore dependencies
-    - name: Restore dependencies
-      run: dotnet restore
-      working-directory: ./tlehairstudio
+      - name: Sign in to Azure
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
 
-    # 4️⃣ Build and publish
-    - name: Build and Publish
-      run: |
-        dotnet publish --configuration Release --no-restore --output ./publish
-      working-directory: ./tlehairstudio
+      - name: Create or verify F1 hosting
+        shell: bash
+        run: |
+          set -euo pipefail
 
-    - name: Verify publish output
-      run: |
-        echo "Publish directory:" && pwd
-        ls -la ./publish
-        echo "Total publish size:" && du -sh ./publish
-      working-directory: ./tlehairstudio
+          location=$(az group show --name "$AZURE_RESOURCE_GROUP" --query location -o tsv)
+          plan_id=$(az resource list --resource-group "$AZURE_RESOURCE_GROUP" \
+            --resource-type Microsoft.Web/serverfarms --name "$AZURE_PLAN_NAME" \
+            --query '[0].id' -o tsv)
 
-    - name: Create deployment ZIP
-      run: |
-        rm -f ./app.zip
-        cd ./publish
-        zip -r ../app.zip .
-        cd ..
-        echo "ZIP size:" && du -sh ./app.zip
-      working-directory: ./tlehairstudio
+          if [ -z "$plan_id" ]; then
+            az appservice plan create --resource-group "$AZURE_RESOURCE_GROUP" \
+              --name "$AZURE_PLAN_NAME" --location "$location" --sku F1 --output none
+          fi
 
-    # 5️⃣ Login to Azure using service principal
-    - name: Azure Login
-      uses: azure/login@v1
-      with:
-        creds: ${{ secrets.AZURE_CREDENTIALS }}
+          plan_id=$(az appservice plan show --resource-group "$AZURE_RESOURCE_GROUP" \
+            --name "$AZURE_PLAN_NAME" --query id -o tsv)
+          sku=$(az appservice plan show --resource-group "$AZURE_RESOURCE_GROUP" \
+            --name "$AZURE_PLAN_NAME" --query sku.name -o tsv)
+          is_linux=$(az appservice plan show --resource-group "$AZURE_RESOURCE_GROUP" \
+            --name "$AZURE_PLAN_NAME" --query reserved -o tsv)
+          if [ "$sku" != "F1" ] || [ "$is_linux" != "false" ]; then
+            echo "::error::The selected plan must be a Windows F1 plan; no plan was resized."
+            exit 1
+          fi
 
-    # 6️⃣ Deploy to Azure App Service
-    - name: Deploy to Azure App Service
-      uses: azure/webapps-deploy@v2
-      with:
-        app-name: ${{ env.AZURE_WEBAPP_NAME }}
-        package: './tlehairstudio/app.zip'
+          app_id=$(az resource list --resource-group "$AZURE_RESOURCE_GROUP" \
+            --resource-type Microsoft.Web/sites --name "$AZURE_WEBAPP_NAME" \
+            --query '[0].id' -o tsv)
+          if [ -z "$app_id" ]; then
+            az webapp create --resource-group "$AZURE_RESOURCE_GROUP" \
+              --name "$AZURE_WEBAPP_NAME" --plan "$plan_id" \
+              --https-only true --output none
+          fi
 
-    - name: Dump Azure deployment logs (on failure)
-      if: failure()
-      run: |
-        set -euo pipefail
-        echo "Listing recent deployments..."
-        az webapp log deployment list \
-          --resource-group "${AZURE_RESOURCE_GROUP}" \
-          --name "${AZURE_WEBAPP_NAME}" \
-          --output table || true
+          app_plan_id=$(az webapp show --resource-group "$AZURE_RESOURCE_GROUP" \
+            --name "$AZURE_WEBAPP_NAME" --query serverFarmId -o tsv)
+          if [ "$(printf '%s' "$app_plan_id" | tr '[:upper:]' '[:lower:]')" != \
+               "$(printf '%s' "$plan_id" | tr '[:upper:]' '[:lower:]')" ]; then
+            echo "::error::The selected web app is not in the specified F1 plan; it was not moved."
+            exit 1
+          fi
 
-        echo "\nShowing latest deployment details..."
-        az webapp log deployment show \
-          --resource-group "${AZURE_RESOURCE_GROUP}" \
-          --name "${AZURE_WEBAPP_NAME}" \
-          --output jsonc || true
+      - name: Deploy site
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ inputs.app_name }}
+          package: ./publish
 
-        echo "\nAttempting to show the newest deployment by id (if available)..."
-        DEPLOYMENT_ID=$(az webapp log deployment list \
-          --resource-group "${AZURE_RESOURCE_GROUP}" \
-          --name "${AZURE_WEBAPP_NAME}" \
-          --query "[0].id" -o tsv 2>/dev/null || true)
-
-        if [ -n "${DEPLOYMENT_ID}" ]; then
-          az webapp log deployment show \
-            --resource-group "${AZURE_RESOURCE_GROUP}" \
-            --name "${AZURE_WEBAPP_NAME}" \
-            --deployment-id "${DEPLOYMENT_ID}" \
-            --output jsonc || true
-        else
-          echo "No deployment id returned from az."
-        fi
+      - name: Verify deployed site
+        shell: bash
+        run: |
+          set -euo pipefail
+          hostname=$(az webapp show --resource-group "$AZURE_RESOURCE_GROUP" \
+            --name "$AZURE_WEBAPP_NAME" --query defaultHostName -o tsv)
+          test -n "$hostname"
+          curl --fail --silent --show-error --location \
+            --retry 10 --retry-delay 10 --retry-all-errors \
+            "https://${hostname}/" --output /tmp/tle-home.html
+          if ! grep -q 'Tonya Earl' /tmp/tle-home.html; then
+            echo "::error::The deployed site did not return the expected page."
+            exit 1
+          fi
+          echo "Site available at https://${hostname}/"

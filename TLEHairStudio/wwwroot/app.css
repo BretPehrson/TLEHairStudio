@@ -1,13 +1,24 @@
 html, body {
     font-family: "Sora", "Avenir Next", "Segoe UI", sans-serif;
-    background: #ffffff;
-    color: #1f2430;
+    background: #000000;
+    color: #f7f1e7;
     margin: 0;
     scroll-behavior: smooth;
 }
 
 a {
-    color: #ff4f7b;
+    color: #e4c28a;
+}
+
+a:focus-visible {
+    outline: 2px solid #e4c28a;
+    outline-offset: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html, body {
+        scroll-behavior: auto;
+    }
 }
 
 /* Modern baseline for non-Bootstrap buttons used throughout admin and forms. */

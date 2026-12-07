@@ -7,13 +7,10 @@ on:
         description: Existing Azure resource group
         required: true
         default: NEPlumbingInc
-      location:
-        description: Azure region for a new plan (leave blank to use the resource group region)
-        required: false
       plan_name:
-        description: Separate Windows F1 App Service plan
+        description: Existing Linux B1 App Service plan
         required: true
-        default: tlehairstudio-free-plan
+        default: ASP-NEPlumbingInc-9fe1
       app_name:
         description: Globally unique name for the separate web app
         required: true
@@ -31,7 +28,6 @@ jobs:
     runs-on: ubuntu-latest
     env:
       AZURE_RESOURCE_GROUP: ${{ inputs.resource_group }}
-      AZURE_LOCATION: ${{ inputs.location }}
       AZURE_PLAN_NAME: ${{ inputs.plan_name }}
       AZURE_WEBAPP_NAME: ${{ inputs.app_name }}
 
@@ -52,32 +48,22 @@ jobs:
         with:
           creds: ${{ secrets.AZURE_CREDENTIALS }}
 
-      - name: Create or verify F1 hosting
+      - name: Create or verify web app
         shell: bash
         run: |
           set -euo pipefail
 
-          location="$AZURE_LOCATION"
-          if [ -z "$location" ]; then
-            location=$(az group show --name "$AZURE_RESOURCE_GROUP" --query location -o tsv)
-          fi
-          plan_id=$(az resource list --resource-group "$AZURE_RESOURCE_GROUP" \
+          plan_id=$(az resource show --resource-group "$AZURE_RESOURCE_GROUP" \
             --resource-type Microsoft.Web/serverfarms --name "$AZURE_PLAN_NAME" \
-            --query '[0].id' -o tsv)
-
-          if [ -z "$plan_id" ]; then
-            az appservice plan create --resource-group "$AZURE_RESOURCE_GROUP" \
-              --name "$AZURE_PLAN_NAME" --location "$location" --sku F1 --is-linux false --output none
-          fi
-
-          plan_id=$(az appservice plan show --resource-group "$AZURE_RESOURCE_GROUP" \
-            --name "$AZURE_PLAN_NAME" --query id -o tsv)
-          sku=$(az appservice plan show --resource-group "$AZURE_RESOURCE_GROUP" \
-            --name "$AZURE_PLAN_NAME" --query sku.name -o tsv)
-          is_linux=$(az appservice plan show --resource-group "$AZURE_RESOURCE_GROUP" \
-            --name "$AZURE_PLAN_NAME" --query reserved -o tsv)
-          if [ "$sku" != "F1" ] || [ "$is_linux" != "false" ]; then
-            echo "::error::The selected plan must be a Windows F1 plan; no plan was resized."
+            --query id -o tsv)
+          sku=$(az resource show --resource-group "$AZURE_RESOURCE_GROUP" \
+            --resource-type Microsoft.Web/serverfarms --name "$AZURE_PLAN_NAME" \
+            --query sku.name -o tsv)
+          is_linux=$(az resource show --resource-group "$AZURE_RESOURCE_GROUP" \
+            --resource-type Microsoft.Web/serverfarms --name "$AZURE_PLAN_NAME" \
+            --query properties.reserved -o tsv)
+          if [ "$sku" != "B1" ] || [ "$is_linux" != "true" ]; then
+            echo "::error::The selected plan must be an existing Linux B1 plan; no plan was changed."
             exit 1
           fi
 
@@ -87,14 +73,23 @@ jobs:
           if [ -z "$app_id" ]; then
             az webapp create --resource-group "$AZURE_RESOURCE_GROUP" \
               --name "$AZURE_WEBAPP_NAME" --plan "$plan_id" \
-              --https-only true --output none
+              --runtime "DOTNETCORE:10.0" --https-only true \
+              --tags tle-site=managed --output none
           fi
 
-          app_plan_id=$(az webapp show --resource-group "$AZURE_RESOURCE_GROUP" \
-            --name "$AZURE_WEBAPP_NAME" --query serverFarmId -o tsv)
+          app_plan_id=$(az resource show --resource-group "$AZURE_RESOURCE_GROUP" \
+            --resource-type Microsoft.Web/sites --name "$AZURE_WEBAPP_NAME" \
+            --query properties.serverFarmId -o tsv)
+          app_tag=$(az resource show --resource-group "$AZURE_RESOURCE_GROUP" \
+            --resource-type Microsoft.Web/sites --name "$AZURE_WEBAPP_NAME" \
+            --query 'tags."tle-site"' -o tsv)
           if [ "$(printf '%s' "$app_plan_id" | tr '[:upper:]' '[:lower:]')" != \
                "$(printf '%s' "$plan_id" | tr '[:upper:]' '[:lower:]')" ]; then
-            echo "::error::The selected web app is not in the specified F1 plan; it was not moved."
+            echo "::error::The selected web app is not in the specified plan; it was not moved."
+            exit 1
+          fi
+          if [ "$app_tag" != "managed" ]; then
+            echo "::error::The selected web app was not created by this workflow; it will not be overwritten."
             exit 1
           fi
 

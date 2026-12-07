@@ -7,6 +7,9 @@ on:
         description: Existing Azure resource group
         required: true
         default: NEPlumbingInc
+      location:
+        description: Azure region for a new plan (leave blank to use the resource group region)
+        required: false
       plan_name:
         description: Separate Windows F1 App Service plan
         required: true
@@ -28,6 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       AZURE_RESOURCE_GROUP: ${{ inputs.resource_group }}
+      AZURE_LOCATION: ${{ inputs.location }}
       AZURE_PLAN_NAME: ${{ inputs.plan_name }}
       AZURE_WEBAPP_NAME: ${{ inputs.app_name }}
 
@@ -53,14 +57,17 @@ jobs:
         run: |
           set -euo pipefail
 
-          location=$(az group show --name "$AZURE_RESOURCE_GROUP" --query location -o tsv)
+          location="$AZURE_LOCATION"
+          if [ -z "$location" ]; then
+            location=$(az group show --name "$AZURE_RESOURCE_GROUP" --query location -o tsv)
+          fi
           plan_id=$(az resource list --resource-group "$AZURE_RESOURCE_GROUP" \
             --resource-type Microsoft.Web/serverfarms --name "$AZURE_PLAN_NAME" \
             --query '[0].id' -o tsv)
 
           if [ -z "$plan_id" ]; then
             az appservice plan create --resource-group "$AZURE_RESOURCE_GROUP" \
-              --name "$AZURE_PLAN_NAME" --location "$location" --sku F1 --output none
+              --name "$AZURE_PLAN_NAME" --location "$location" --sku F1 --is-linux false --output none
           fi
 
           plan_id=$(az appservice plan show --resource-group "$AZURE_RESOURCE_GROUP" \

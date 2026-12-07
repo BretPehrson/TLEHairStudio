@@ -14,7 +14,7 @@ on:
       app_name:
         description: Globally unique name for the separate web app
         required: true
-        default: tlehairstudio-free
+        default: tlehairstudio
 
 permissions:
   contents: read
